@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Text App</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.development.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4/dist/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    function App() {
+      const [user, setUser] = useState(null);
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [newMessage, setNewMessage] = useState('');
+      const [messages, setMessages] = useState([]);
+      const [socket, setSocket] = useState(null);
+
+      // Connect to Socket.IO
+      useEffect(() => {
+        const newSocket = io('http://localhost:3000', {
+          withCredentials: true,
+        });
+        setSocket(newSocket);
+
+        // Listen for new messages
+        newSocket.on('message', (msg) => {
+          setMessages((prev) => [...prev, msg]);
+        });
+
+        return () => newSocket.disconnect();
+      }, []);
+
+      // Sign up
+      const handleSignUp = async () => {
+        try {
+          const res = await axios.post('http://localhost:3000/api/signup', { email, password });
+          localStorage.setItem('token', res.data.token);
+          setUser({ email, id: res.data.userId });
+          setEmail('');
+          setPassword('');
+        } catch (error) {
+          alert('Sign-up error: ' + error.response.data.error);
+        }
+      };
+
+      // Login
+      const handleLogin = async () => {
+        try {
+          const res = await axios.post('http://localhost:3000/api/login', { email, password });
+          localStorage.setItem('token', res.data.token);
+          setUser({ email, id: res.data.userId });
+          setEmail('');
+          setPassword('');
+        } catch (error) {
+          alert('Login error: ' + error.response.data.error);
+        }
+      };
+
+      // Send message
+      const sendMessage = async () => {
+        if (newMessage.trim() && user && socket) {
+          try {
+            const token = localStorage.getItem('token');
+            const res = await axios.post(
+              'http://localhost:3000/api/send-message',
+              { userId: user.id, message: newMessage },
+              { headers: { Authorization: `Bearer ${token}` } }
+            );
+            socket.emit('message', {
+              userId: user.id,
+              message: newMessage,
+              sentiment: res.data.sentiment,
+              timestamp: new Date().toISOString(),
+            });
+            setNewMessage('');
+          } catch (error) {
+            alert('Error sending message: ' + error.response.data.error);
+          }
+        }
+      };
+
+      return (
+        <div className="max-w-2xl mx-auto p-4">
+          {!user ? (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold">Text App</h2>
+              <input
+                type="email"
+                placeholder="Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="block w-full p-2 border rounded"
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="block w-full p-2 border rounded"
+              />
+              <div>
+                <button
+                  onClick={handleSignUp}
+                  className="bg-blue-500 text-white p-2 rounded mr-2"
+                >
+                  Sign Up
+                </button>
+                <button
+                  onClick={handleLogin}
+                  className="bg-green-500 text-white p-2 rounded"
+                >
+                  Login
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold">Welcome, {user.email}</h2>
+              <div className="border p-4 h-96 overflow-y-auto">
+                {messages.map((msg, index) => (
+                  <div key={index} className="mb-2">
+                    <strong>{msg.userId.slice(0, 8)}...: </strong>
+                    {msg.message} <span className="text-gray-500">({msg.sentiment})</span>
+                  </div>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={newMessage}
+                onChange={(e) => setNewMessage(e.target.value)}
+                placeholder="Type a message"
+                className="block w-full p-2 border rounded"
+              />
+              <button
+                onClick={sendMessage}
+                className="bg-blue-500 text-white p-2 rounded"
+              >
+                Send
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.render(<App />, document.getElementById('root'));
+  </script>
+</body>
+</html>
